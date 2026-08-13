@@ -1,0 +1,128 @@
+// Simplified Sunkey demo schema — Customer/Project (SRD §3.1), Quote (§4.1.1), ProformaInvoice/Payment (§4.2.1)
+// Money fields stored in paise (1 INR = 100 paise).
+// Status/track/mode values validated in application code (SQLite has no native enums).
+
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// SRD §3.1 — Customer master
+model Customer {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  gstin     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projects Project[]
+}
+
+// SRD §3.1 — Project master
+model Project {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  boardName     String
+  projectType   String
+  boardQuantity Int
+  nreApplicable Boolean  @default(false)
+  status        String   @default("ACTIVE")
+  customerId    String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  customer         Customer          @relation(fields: [customerId], references: [id])
+  quotes           Quote[]
+  proformaInvoices ProformaInvoice[]
+
+  @@index([customerId])
+}
+
+// SRD §4.1.1 — Quote
+model Quote {
+  id            String   @id @default(cuid())
+  quoteNumber   String   @unique
+  track         String
+  status        String   @default("DRAFT")
+  leadTime      String
+  paymentTerms  String
+  destination   String
+  currency      String   @default("USD")
+  validUntil    DateTime?
+  subtotalPaise Int
+  taxPaise      Int      @default(0)
+  totalPaise    Int
+  projectId     String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project          Project           @relation(fields: [projectId], references: [id])
+  lineItems        QuoteLineItem[]
+  proformaInvoices ProformaInvoice[]
+
+  @@index([projectId])
+  @@index([status])
+}
+
+// SRD §4.1.1 — Quote line item (amount = quantity × rate, stored in minor currency units)
+model QuoteLineItem {
+  id          String   @id @default(cuid())
+  quoteId     String
+  quantity    Int
+  rateMinor   Int
+  amountMinor Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([quoteId])
+}
+
+// SRD §4.2.1 — Proforma invoice
+model ProformaInvoice {
+  id            String   @id @default(cuid())
+  invoiceNumber String   @unique
+  track         String
+  status        String   @default("DRAFT")
+  subtotalPaise Int
+  taxPaise      Int      @default(0)
+  totalPaise    Int
+  issuedAt      DateTime
+  dueDate       DateTime
+  quoteId       String
+  projectId     String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  quote    Quote     @relation(fields: [quoteId], references: [id])
+  project  Project   @relation(fields: [projectId], references: [id])
+  payments Payment[]
+
+  @@index([quoteId])
+  @@index([projectId])
+  @@index([status])
+}
+
+// SRD §4.2.1 — Payment against proforma invoice
+model Payment {
+  id                String   @id @default(cuid())
+  usdAmountCents    Int
+  conversionRate    Float
+  amountPaise       Int
+  paymentDate       DateTime
+  referenceNumber   String
+  mode              String
+  proformaInvoiceId String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  proformaInvoice ProformaInvoice @relation(fields: [proformaInvoiceId], references: [id])
+
+  @@index([proformaInvoiceId])
+}
+
